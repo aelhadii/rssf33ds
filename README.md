@@ -95,7 +95,8 @@ go run .
 
 | View | Keys |
 |------|------|
-| **Feeds** | `j`/`k` or `↑`/`↓` move · `enter` open · `/` filter blogs by name · `s` search all blogs · `r` refresh all · `q`/`esc` quit |
+| **Feeds** | `j`/`k` or `↑`/`↓` move · `enter` open · `/` filter blogs by name · `s` search all blogs · `r` refresh all · `!` skipped feeds · `q`/`esc` quit |
+| **Skipped feeds** | `j`/`k` move · `enter`/`r` retry one feed · `q`/`esc` back |
 | **Articles** | `j`/`k` move · `enter` read · `/` filter titles · `s` search this blog · `r` refresh · `o` open in browser · `q`/`esc` back |
 | **Search** | type to search · `enter`/`tab`/`↓` go to results · `j`/`k` move · `enter` read · `tab` or `/` edit query · `o` browser · `q`/`esc` back |
 | **Reader** | `j`/`k` scroll · `space`/`b` or `pgdn`/`pgup` page · `d`/`u` half page · `g`/`G` top/end · `o` browser · `q`/`esc` back |
@@ -139,8 +140,9 @@ below).
 
 If a feed fails to load while you're using the app and nothing is cached,
 it's skipped: it disappears from the feed list (with a brief "Skipped …"
-notice) rather than showing an error. Press `r` to retry; it comes back once
-it loads.
+notice). The feed list title keeps a count. Press `!` to see the URL, last
+attempt and error for each skipped feed, then `enter` or `r` to retry the
+selected one. A successful retry restores it to the feed list.
 
 To add a feed, append it to [`internal/catalog/catalog.go`](internal/catalog/catalog.go)
 and run the verifier.
