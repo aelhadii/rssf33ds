@@ -19,6 +19,7 @@ type feedState struct {
 	err       error // last error; with feed != nil it was served from stale cache
 	source    fetch.Source
 	fetchedAt time.Time
+	lastTried time.Time
 	docs      []*search.Doc // search index of feed's articles
 }
 

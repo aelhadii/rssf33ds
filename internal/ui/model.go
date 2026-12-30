@@ -7,6 +7,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/list"
@@ -28,9 +29,11 @@ const (
 	articlesView
 	readerView
 	searchView
+	skippedView
 )
 
 const (
+	feedsTitle   = "rssf33ds · backend & systems engineering"
 	maxMeasure   = 100 // widest reading column, in cells
 	minMeasure   = 20
 	maxInflight  = 8
@@ -55,6 +58,7 @@ type Model struct {
 	view          view
 
 	feeds    list.Model
+	skipped  list.Model
 	articles list.Model
 	reader   viewport.Model
 	spin     spinner.Model
@@ -90,6 +94,7 @@ func New(opts Options) Model {
 		search: newSearchInput(),
 	}
 	m.results = newResultsList()
+	m.skipped = newSkippedList()
 
 	items := make([]list.Item, len(opts.Feeds))
 	for i, f := range opts.Feeds {
@@ -97,7 +102,7 @@ func New(opts Options) Model {
 		m.states[f.URL] = st
 		items[i] = feedItem{f: f, st: st}
 	}
-	m.feeds = newList(items, "rssf33ds · backend & systems engineering", "feed", "feeds")
+	m.feeds = newList(items, feedsTitle, "feed", "feeds")
 	m.articles = newList(nil, "", "article", "articles")
 	// State changes belong here, not in Init: Bubble Tea discards the
 	// model Init is called on.
@@ -168,6 +173,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.view {
 		case feedsView:
 			return m.updateFeeds(msg)
+		case skippedView:
+			return m.updateSkipped(msg)
 		case articlesView:
 			return m.updateArticles(msg)
 		case searchView:
@@ -229,6 +236,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m.view {
 	case feedsView:
 		m.feeds, cmd = m.feeds.Update(msg)
+	case skippedView:
+		m.skipped, cmd = m.skipped.Update(msg)
 	case articlesView:
 		m.articles, cmd = m.articles.Update(msg)
 	case searchView:
@@ -265,6 +274,11 @@ func (m Model) updateFeeds(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.feeds.FilterState() == list.Unfiltered {
 				return m, tea.Quit
 			}
+		case "!":
+			if len(m.skipped.Items()) > 0 {
+				m.view = skippedView
+			}
+			return m, nil
 		case "r":
 			return m.refreshAll()
 		case "s":
@@ -391,8 +405,12 @@ func (m Model) refresh(f catalog.Feed) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	st.loading = true
+	load := loadFeed(m.opts.Client, m.sem, f, 0)
+	if m.view == skippedView {
+		return m, load
+	}
 	return m, tea.Batch(
-		loadFeed(m.opts.Client, m.sem, f, 0),
+		load,
 		m.articles.StartSpinner(),
 		m.articles.NewStatusMessage("Refreshing…"),
 	)
@@ -419,6 +437,7 @@ func (m Model) feedLoaded(msg feedLoadedMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	st.loading = false
+	st.lastTried = time.Now()
 	st.err = msg.err
 	if msg.err == nil {
 		st.err = msg.res.Err // non-nil when served from stale cache
@@ -469,10 +488,11 @@ func (m *Model) syncFeedItems() tea.Cmd {
 	if it, ok := m.feeds.SelectedItem().(feedItem); ok {
 		sel = it.f.URL
 	}
-	var items []list.Item
+	var items, skipped []list.Item
 	for _, f := range m.opts.Feeds {
 		st := m.states[f.URL]
 		if st.failed {
+			skipped = append(skipped, skippedItem{feedItem{f: f, st: st}})
 			continue
 		}
 		if f.URL == sel {
@@ -480,6 +500,7 @@ func (m *Model) syncFeedItems() tea.Cmd {
 		}
 		items = append(items, feedItem{f: f, st: st})
 	}
+	m.syncSkipped(skipped)
 	cmd := m.feeds.SetItems(items)
 	if m.feeds.FilterState() == list.Unfiltered {
 		m.feeds.Select(min(idx, max(0, len(items)-1)))
@@ -552,6 +573,7 @@ func (m Model) resize(w, h int) (tea.Model, tea.Cmd) {
 	m.width, m.height = w, h
 	fw, fh := appStyle.GetFrameSize()
 	m.feeds.SetSize(w-fw, h-fh)
+	m.skipped.SetSize(w-fw, h-fh)
 	m.articles.SetSize(w-fw, h-fh)
 	m.results.SetSize(w-fw, max(1, h-fh-searchHeader))
 	m.search.Width = max(10, w-fw-4)
@@ -571,6 +593,8 @@ func (m Model) View() string {
 	switch m.view {
 	case feedsView:
 		return appStyle.Render(m.feeds.View())
+	case skippedView:
+		return appStyle.Render(m.skipped.View())
 	case articlesView:
 		st := m.states[m.opts.Feeds[m.cur].URL]
 		switch {
